@@ -41,12 +41,12 @@ The plugin ships a browser half (`exports["./client"]`, declared via `dsh.client
 
 - **Layout half**: one `<style>` tag with `@media (max-width: 720px)` overrides, removed on unload — fully reversible. All selectors target the product's stable `data-*` attributes (`data-composer-seat`, `data-conversation-scroll`, `data-phase`, `data-slot`), never CSS-Modules-hashed class names. The sticky-to-static switch is guarded with `:not(:has([data-conversation-composer-overlay]))` so views that own their composer overlay (e.g. trajectory) keep the official absolute positioning. On engines without `:has()` the rules degrade safely back to the stock sticky behavior.
 - **Input half**: registered into the official `conversation.input.overlay` slot (a session-scope seat inside the composer card) with the standard props it carries (`useInput` / `inputActions`). Every keystroke is mirrored into the official input machine (`conversation.input.for(ctx).setDraft`), while the read side subscribes to the same store's live snapshot — so the send button, placeholder, `/` trigger pipeline, attachments and draft persistence all keep working, with no stale-render race to clobber fast typing. The Lexical editor keeps its layout box (hidden, never removed) because that box is what sizes the card for the mirrored draft.
-- **Scope**: the takeover owns the surface only while the machine is `plain`. A claim (a `/` command picked from the menu, adjudicating, submitting) hands the surface straight back to the stock editor — command tokens and chips are state a plain-text mirror cannot reproduce.
+- **Scope**: the takeover owns the surface in `plain` and `sending`. `sending` is the 0.2.2 phase where a just-sent draft stays in a read-only editor until the Host accepts it; keeping the takeover there (with the field read-only, the draft clearing only on acceptance) is what stops every send from unmounting the textarea and dropping focus to `<body>` — otherwise each message costs a fresh tap. A claim (a `/` command picked from the menu, adjudicating, submitting) hands the surface straight back to the stock editor — command tokens and chips are state a plain-text mirror cannot reproduce.
 
 ## Requirements
 
 - DeepSeek Harness Web profile (`dsh web`), any recent 0.1.x release
-- Selectors and slot contracts verified against 0.1.2-rc.1, 0.1.5-rc.1 and 0.2.0-rc.2 (2026-10-04, by the live probes below plus a static audit of the shipped client bundles); they target product slot contracts that are stable within a version line but may need small updates after a major product revamp
+- Selectors and slot contracts verified against 0.1.2-rc.1, 0.1.5-rc.1, 0.2.0-rc.2 and 0.2.2-rc.1 (0.2.0 on 2026-10-04, 0.2.2 on 2026-11-05, both by a static audit of the shipped client bundles plus source); they target product slot contracts that are stable within a version line but may need small updates after a major product revamp
 
 ## Install
 
@@ -236,6 +236,36 @@ tap is one send; a click with no carried tap in front of it still reaches the pr
 empty field remains the stock Stop). Verified by two new jsdom assertions plus the live page at 640×1024 and
 1024×768: only `session/prompt` is sent, no `session/cancel`, the turn keeps streaming; the empty-field tap still
 sends `session/cancel`.
+
+**v0.8.2 (0.2.2-rc.1 compatibility)**: 0.2.2 adds a `sending` phase to the input machine — a just-sent draft
+**stays in a read-only editor until the Host accepts it**, where 0.2.1 returns to `plain` immediately. The old
+"own the surface only while `plain`" rule therefore turned every send into a release-and-retake: the textarea
+unmounted, focus fell to `<body>`, and each message cost a fresh tap (not true on 0.2.1). It is also exactly the
+input-surface hand-off between our textarea and the stock Lexical editor that ArkWeb handles worst. Changes:
+
+- **The takeover now spans `sending`**: the textarea stays mounted and keeps focus, `readOnly` goes on while the
+  draft waits, and acceptance clears it and restores editing — the product's own new semantics; 0.2.1 never enters
+  that phase, so nothing changes there;
+- **Enter is not replayed during `sending`** (the product ignores it in that phase; a replay only risked clearing
+  the uncommitted mirror);
+- **The "send button looks enabled" rule gained `:not([data-sending])`**, so the progress face 0.2.2 paints while it
+  waits for the Host is never overwritten with our enabled-looking arrow (the attribute is absent on 0.2.1, making
+  the guard a no-op);
+- **Uncommitted text can no longer be swallowed by a refused draft write**: `mirrorNow()` now releases the pending
+  value **after** a successful push (it used to release first, so a refused write let the next sync overwrite the
+  field with an empty machine draft);
+- **A missing `input` no longer defaults to `plain`** (that default happened to be the permissive one, which would
+  leave the takeover released only by luck); it now means "do not take over".
+
+**Known difference left unfixed**: on hover-less devices 0.2.2 deliberately hides the row actions of a **collapsed
+project row** (`@media (hover: none)` plus `[aria-expanded='false']`), while our "always show row actions on touch"
+rule still surfaces them. That rule is required on 0.2.1, and `aria-expanded` exists in both versions, so there is no
+safe way to tell the hosts apart — left as is (symptom: one extra action button on a collapsed project row).
+
+**Not verified on hardware**: keeping the takeover through `sending` removes the per-send input-surface hand-off (the
+ArkWeb risk), but it also means the product's own "dismiss the keyboard after sending" still cannot run under the
+takeover (it needs the Lexical root to own focus, and the takeover makes that root `inert`) — whether the IME collapses
+after a send is up to the engine and needs a HarmonyOS device to confirm.
 
 **Escape hatch**: a small tool-row button (**输入法✓ / 输入法✗**, narrow viewports only) swaps back to the stock
 input box and remembers the choice — no device can be left stuck.

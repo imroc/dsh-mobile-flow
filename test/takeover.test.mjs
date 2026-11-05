@@ -427,6 +427,33 @@ await act(async () => {
   window.dispatchEvent(new window.Event('dsh-mobile-flow:preference'))
 })
 
+// 0.2.2 hold phase: a sent draft waits in the takeover, read-only, until the
+// Host accepts it. Releasing here would unmount the textarea mid-send and drop
+// focus to <body>, costing a fresh tap per message (0.2.1 returns to `plain`
+// immediately, so it never enters this state).
+const rearmed = host.querySelector('[data-mobile-input]')
+check('preference reset re-arms the takeover', rearmed !== null)
+await act(async () => {
+  snapshot = { ...snapshot, phase: 'sending' }
+  for (const fn of subscribers) fn()
+})
+const held = host.querySelector('[data-mobile-input]')
+check('sending keeps the takeover mounted (0.2.2 hold phase)', held !== null)
+check('sending makes the field read-only', held !== null && held.readOnly === true,
+  held === null ? 'missing' : `readOnly=${held.readOnly}`)
+check('sending keeps the card marker', card.hasAttribute('data-mobile-input-active'))
+// The Host accepts: editing resumes on the same field, no remount.
+await act(async () => {
+  snapshot = { ...snapshot, phase: 'plain', draft: '', draftRev: snapshot.draftRev + 1 }
+  for (const fn of subscribers) fn()
+})
+const accepted = host.querySelector('[data-mobile-input]')
+check('returning to plain after a send restores an editable field',
+  accepted !== null && accepted.readOnly === false,
+  accepted === null ? 'missing' : `readOnly=${accepted.readOnly}`)
+check('the accepted send clears the field', accepted !== null && accepted.value === '',
+  accepted === null ? 'missing' : `value="${accepted.value}"`)
+
 // phase flip hands the surface back to the stock editor
 await act(async () => {
   snapshot = { ...snapshot, phase: 'claimed' }
