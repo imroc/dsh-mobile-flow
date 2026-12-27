@@ -39,14 +39,14 @@
 
 插件带浏览器半（`exports["./client"]`，经 `dsh.client.platform: "web"` 声明），由 client-modules 扫描器发现并从 boot manifest 装载到每个页面。
 
-- **布局部分**：注入一个 `<style>` 标签（`@media (max-width: 720px)` 覆盖），卸载时移除标签——完全可逆。所有选择器都瞄准产品的稳定 `data-*` 属性（`data-composer-seat`、`data-conversation-scroll`、`data-phase`、`data-slot`），绝不依赖 CSS Modules 哈希类名。sticky→static 切换用 `:not(:has([data-conversation-composer-overlay]))` 排除了自带 composer overlay 的视图（如 trajectory）。不支持 `:has()` 的引擎上规则安全退回官方 sticky 行为。
+- **布局部分**：注入一个 `<style>` 标签（`@media (max-width: 720px)` 覆盖），卸载时移除标签——完全可逆。所有选择器都瞄准产品的稳定 `data-*` 属性（`data-composer-seat`、`data-conversation-scroll`、`data-phase`、`data-slot`），绝不依赖 CSS Modules 哈希类名。sticky→static 切换与 `--dsh-composer-height: 0px` 重锚定由插件自己的 `data-mobile-in-flow-view` 标记（打在 `[data-conversation-scroll]` 上）守卫：一个轻量 DOM 守卫只在当前 View 是普通 in-flow 视图时打标记，自带 composer overlay 的 View 不打标记——同时识别 ≤0.3 的 `data-conversation-composer-overlay` 属性与 0.4 的新约定（overlay View 用负的 `margin-bottom` 伸到输入框下方；探测前会先摘掉标记，避免插件自己的高度覆盖把负 margin 藏掉）。这样 trajectory、stats 以及其它 overlay 视图继续用官方 sticky 座位和真实的 `--dsh-composer-height` 留白。
 - **输入框部分**：注册进官方的 `conversation.input.overlay` slot（composer 卡片内的会话级插槽），拿到官方标准 props（`useInput` / `inputActions`）。textarea 的每次输入都通过官方输入机（`conversation.input.for(ctx)` 的 `setDraft`）写回，读侧订阅同一个 store 的实时快照——因此发按钮、占位符、`/` 触发管线、附件、草稿持久化全部照常工作，且不会出现「回显旧值把刚输入的字冲掉」的竞态。官方 Lexical 编辑器保留布局盒（隐藏、不删除），卡片高度继续由草稿内容驱动。
 - **范围**：接管 `plain` 与 `sending` 两个阶段。`sending` 是 0.2.2 新增的「已发送、等宿主确认」阶段——此时保留接管但把字段置为只读（草稿保留到确认才清空），否则每次发送都会卸载文本框、焦点掉到 `<body>`，发一条要重新点一次输入框。一旦进入 claim（从 `/` 菜单选中命令、adjudicating、submitting），立即把输入面交还官方编辑器——命令 token/chip/装饰是纯文本镜像无法复现的状态。
 
 ## 环境要求
 
-- DeepSeek Harness Web profile（`dsh web`），任意较新的 0.1.x 版本
-- 选择器与 slot 契约已在 0.1.2-rc.1、0.1.5-rc.1、0.2.0-rc.2 与 0.2.2-rc.1 上验证（0.2.0 复核于 2026-10-04、0.2.2 复核于 2026-11-05，均用装机客户端包 + 源码静态审查）；它们瞄准产品 slot 契约，同一版本线内稳定，产品大改版后可能需要小幅更新
+- DeepSeek Harness Web profile（`dsh web`），任意较新版本（已验证至 `0.4.0-rc.1`）
+- 选择器与 slot 契约已在 0.1.2-rc.1、0.1.5-rc.1、0.2.0-rc.2、0.2.2-rc.1 与 0.4.0-rc.1 上验证（0.2.0 复核于 2026-10-04、0.2.2 复核于 2026-11-05、0.4.0-rc.1 复核于 2026-12-27，均用装机客户端包 + 运行中的 0.4.0-rc.1 页面实测）；它们瞄准产品 slot 契约，同一版本线内稳定，产品大改版后可能需要小幅更新
 
 ## 安装
 
@@ -183,6 +183,8 @@ localStorage.removeItem("dsh-mobile-flow:growth");       // 恢复默认
 - **「发送按钮看起来能发」那条规则加 `:not([data-sending])`**：0.2.2 在等宿主确认时给按钮打了 `data-sending` 并画进度圈，规则不能把它盖成可用箭头（0.2.1 无此属性，守卫是空操作）；
 - **未提交文字不再可能被一次失败的草稿回写吞掉**：`mirrorNow()` 改为**推送成功后才释放**待提交值（此前先释放再推送，机器拒绝写入时字段里的字会在下次同步被空草稿覆盖）；
 - **`input` 缺失时不再默认当作 `plain`**（"默认值恰好等于放行"会让接管在异常下永不释放），改为不接管。
+
+**v0.8.3（0.4.0-rc.1 兼容）**：DSH 0.4 移除了 `data-conversation-composer-overlay`。自带 composer overlay 的 View（trajectory、stats 等）改为用 `margin-block` 的负 `margin-bottom`（由 `--dsh-composer-height` 驱动）伸到输入框下方。旧守卫 `:not(:has([data-conversation-composer-overlay]))` 不改的话会对所有视图恒真，于是移动端规则会把这些 overlay 视图的 sticky 座位改成 static、并把高度变量清零，布局直接坏掉。现在布局规则改由插件自己的 `data-mobile-in-flow-view` 标记守卫；一个轻量 DOM 守卫只在当前 View 是普通 in-flow 视图时打标记——同时识别 ≤0.3 的旧属性和 0.4 的负 margin 约定；探测前先摘掉标记，避免插件自己的 `--dsh-composer-height: 0px` 覆盖把负 margin 藏掉；只有当前 View 根元素或座位高度变化时才重测。已用 jsdom（`test/overlay-view.test.mjs`）与运行中的 `0.4.0-rc.1` 页面在 390×844 下验证：对话视图就是 in-flow 座位；轨迹视图仍保留官方 sticky 座位、正常负 margin 与底部留白。
 
 **已知未跟进的差异**：0.2.2 在无 hover 设备上会刻意隐藏**折叠项目行**的操作按钮（`@media (hover: none)` + `[aria-expanded='false']`），而插件「触屏常显行操作按钮」的规则仍会放出来。该规则在 0.2.1 上是必需的，且 `aria-expanded` 两版都有、无法安全区分宿主版本，故保留现状（现象：折叠状态下项目行多出一颗操作按钮）。
 

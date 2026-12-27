@@ -39,14 +39,14 @@ On viewports ≤720px (the same breakpoint the official question card uses) the 
 
 The plugin ships a browser half (`exports["./client"]`, declared via `dsh.client.platform: "web"`), discovered by the client-modules scanner and loaded from the boot manifest.
 
-- **Layout half**: one `<style>` tag with `@media (max-width: 720px)` overrides, removed on unload — fully reversible. All selectors target the product's stable `data-*` attributes (`data-composer-seat`, `data-conversation-scroll`, `data-phase`, `data-slot`), never CSS-Modules-hashed class names. The sticky-to-static switch is guarded with `:not(:has([data-conversation-composer-overlay]))` so views that own their composer overlay (e.g. trajectory) keep the official absolute positioning. On engines without `:has()` the rules degrade safely back to the stock sticky behavior.
+- **Layout half**: one `<style>` tag with `@media (max-width: 720px)` overrides, removed on unload — fully reversible. All selectors target the product's stable `data-*` attributes (`data-composer-seat`, `data-conversation-scroll`, `data-phase`, `data-slot`), never CSS-Modules-hashed class names. The sticky-to-static switch and the `--dsh-composer-height: 0px` re-anchor are guarded by the plugin-owned `data-mobile-in-flow-view` marker on `[data-conversation-scroll]`. A small DOM guard sets that marker only when the active View is an ordinary in-flow view: it leaves composer-overlay views alone, recognising both the ≤0.3 `data-conversation-composer-overlay` attribute and the 0.4 contract where an overlay View extends under the composer with a negative bottom margin (the marker is dropped before probing so the plugin's own height override cannot hide it). This keeps trajectory, stats and other overlay Views on the official sticky seat with their real `--dsh-composer-height` clearance.
 - **Input half**: registered into the official `conversation.input.overlay` slot (a session-scope seat inside the composer card) with the standard props it carries (`useInput` / `inputActions`). Every keystroke is mirrored into the official input machine (`conversation.input.for(ctx).setDraft`), while the read side subscribes to the same store's live snapshot — so the send button, placeholder, `/` trigger pipeline, attachments and draft persistence all keep working, with no stale-render race to clobber fast typing. The Lexical editor keeps its layout box (hidden, never removed) because that box is what sizes the card for the mirrored draft.
 - **Scope**: the takeover owns the surface in `plain` and `sending`. `sending` is the 0.2.2 phase where a just-sent draft stays in a read-only editor until the Host accepts it; keeping the takeover there (with the field read-only, the draft clearing only on acceptance) is what stops every send from unmounting the textarea and dropping focus to `<body>` — otherwise each message costs a fresh tap. A claim (a `/` command picked from the menu, adjudicating, submitting) hands the surface straight back to the stock editor — command tokens and chips are state a plain-text mirror cannot reproduce.
 
 ## Requirements
 
-- DeepSeek Harness Web profile (`dsh web`), any recent 0.1.x release
-- Selectors and slot contracts verified against 0.1.2-rc.1, 0.1.5-rc.1, 0.2.0-rc.2 and 0.2.2-rc.1 (0.2.0 on 2026-10-04, 0.2.2 on 2026-11-05, both by a static audit of the shipped client bundles plus source); they target product slot contracts that are stable within a version line but may need small updates after a major product revamp
+- DeepSeek Harness Web profile (`dsh web`), any recent release (verified through `0.4.0-rc.1`)
+- Selectors and slot contracts verified against 0.1.2-rc.1, 0.1.5-rc.1, 0.2.0-rc.2, 0.2.2-rc.1 and 0.4.0-rc.1 (0.2.0 on 2026-10-04, 0.2.2 on 2026-11-05, 0.4.0-rc.1 on 2026-12-27, using the shipped client bundles plus the running 0.4.0-rc.1 page); they target product slot contracts that are stable within a version line but may need small updates after a major product revamp
 
 ## Install
 
@@ -256,6 +256,17 @@ input-surface hand-off between our textarea and the stock Lexical editor that Ar
   field with an empty machine draft);
 - **A missing `input` no longer defaults to `plain`** (that default happened to be the permissive one, which would
   leave the takeover released only by luck); it now means "do not take over".
+
+**v0.8.3 (0.4.0-rc.1 compatibility)**: DSH 0.4 removed `data-conversation-composer-overlay`. A View that owns the
+composer overlay (trajectory, stats, …) now extends under the composer with a negative end margin driven by
+`--dsh-composer-height` instead. Without a change the old `:not(:has([data-conversation-composer-overlay]))` guard
+matched every view, so the mobile rules turned the sticky seat static and zeroed the height variable under overlay
+views — breaking their layout. The layout rules are now gated by the plugin-owned `data-mobile-in-flow-view` marker,
+set by a small DOM guard only for ordinary in-flow views. The guard recognises both the legacy `≤0.3` attribute and
+the `0.4` negative-margin contract; it removes the marker before probing so the plugin's own `--dsh-composer-height: 0px`
+override cannot hide the negative margin, and re-probes only when the active view root or the seat height changes.
+Verified in jsdom (`test/overlay-view.test.mjs`) and on a live `0.4.0-rc.1` page at 390×844: Chat gets the in-flow
+seat; trajectory keeps the sticky seat with its normal negative margin and bottom clearance.
 
 **Known difference left unfixed**: on hover-less devices 0.2.2 deliberately hides the row actions of a **collapsed
 project row** (`@media (hover: none)` plus `[aria-expanded='false']`), while our "always show row actions on touch"
