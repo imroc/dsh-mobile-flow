@@ -366,19 +366,25 @@ check('click backdrop closes sheet', q('[data-dmf-sheet]') === null)
 /* 10b. Top-header toggle button in panel: shown <-> hidden, persists, closes sheet */
 await tapFab()
 const topBtn = q('[data-dmf-action="toggle-top"]')
-check('top-header toggle sits in the single 4-button action row (4 equal buttons, no separate toprow)',
-  topBtn !== null && topBtn.classList.contains('dmf-ss-act') && topBtn.closest('.dmf-ss-actions') !== null
-    && qa('.dmf-ss-actions .dmf-ss-act').length === 4 && qa('[data-dmf-sheet] .dmf-ss-act').length === 4)
-check('panel exposes top-header toggle in hidden state (顶部 + 已隐藏)', topBtn !== null && topBtn.getAttribute('data-top-hidden') === '1' && topBtn.textContent.includes('顶部') && topBtn.textContent.includes('已隐藏'))
+check('first action row is back to 3 big buttons (new / prev / search), no separate toprow',
+  qa('.dmf-ss-actions .dmf-ss-act').length === 3
+    && qa('.dmf-ss-actions .dmf-ss-act').map(el => el.getAttribute('data-dmf-action')).join(',') === 'new,prev,search')
+check('top-header toggle lives in the single footer row alongside fullscreen & hide-fab links',
+  topBtn !== null && topBtn.classList.contains('dmf-ss-hidebtn')
+    && topBtn.closest('.dmf-ss-foot') !== null
+    && topBtn.parentElement === q('.dmf-ss-footbtns')
+    && q('[data-dmf-action="hide-fab"]').parentElement === q('.dmf-ss-footbtns'))
+check('footer top-header toggle in hidden state reads 「展开顶部」',
+  topBtn !== null && topBtn.getAttribute('data-top-hidden') === '1' && topBtn.textContent.trim() === '展开顶部')
 check('panel has no 「切换会话」 title text and no toprow container',
-  q('.dmf-ss-titlebar') === null && !q('[data-dmf-sheet]').textContent.includes('切换会话') && !q('[data-dmf-sheet]').textContent.includes('点按展开'))
+  q('.dmf-ss-titlebar') === null && !q('[data-dmf-sheet]').textContent.includes('切换会话'))
 await clickBtn(topBtn)
 check('tapping toggle-top shows top (removes marker), persists "shown", closes sheet',
   document.documentElement.hasAttribute('data-mobile-top-hidden') === false
     && window.localStorage.getItem('dsh-mobile-flow:top-header') === 'shown'
     && q('[data-dmf-sheet]') === null)
 await tapFab()
-check('reopened panel shows top toggle in shown state', q('[data-dmf-action="toggle-top"]')?.getAttribute('data-top-hidden') === '0')
+check('reopened panel shows footer top toggle in shown state (「隐藏顶部」)', q('[data-dmf-action="toggle-top"]')?.getAttribute('data-top-hidden') === '0' && q('[data-dmf-action="toggle-top"]')?.textContent.trim() === '隐藏顶部')
 await clickBtn(q('[data-dmf-action="toggle-top"]'))
 check('tapping toggle-top again hides top and persists "hidden"',
   document.documentElement.getAttribute('data-mobile-top-hidden') === '1'
