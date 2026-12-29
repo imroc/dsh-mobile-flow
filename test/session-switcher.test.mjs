@@ -212,6 +212,8 @@ check('opening sheet does NOT focus any input (no IME popup)', !(document.active
 
 const idsOnOpen = sessionIdsRendered()
 check('current session listed first', idsOnOpen[0] === 'sA', JSON.stringify(idsOnOpen))
+check('status-priority order on open: current → running → unread done → plain (sA,sB,sC,sOld)',
+  idsOnOpen.join(',') === 'sA,sB,sC,sOld', idsOnOpen.join(','))
 check('subagent/side/non-current blank/archived sessions hidden',
   !idsOnOpen.includes('sSub') && !idsOnOpen.includes('sSub2') && !idsOnOpen.includes('sSide') && !idsOnOpen.includes('sBlank') && !idsOnOpen.includes('sArch'))
 check('current row marked data-current=1', q('[data-dmf-session="sA"]')?.getAttribute('data-current') === '1')
@@ -239,7 +241,8 @@ check('switching clears focus so IME does not stay up', !(document.activeElement
 
 /* 4. Reopen after switch: MRU promoted sC, prev target should be sA */
 await tapFab()
-check('switching moved sC to top (MRU)', sessionIdsRendered()[0] === 'sC' && sessionIdsRendered()[1] === 'sA', sessionIdsRendered().join(','))
+check('current sC stays pinned first, running sB ranks above idle sA (status beats MRU)',
+  sessionIdsRendered().join(',') === 'sC,sB,sA,sOld', sessionIdsRendered().join(','))
 const prevBtn = q('[data-dmf-action="prev"]')
 check('prev button shows target session title', prevBtn.textContent.includes('⇄') && prevBtn.textContent.includes('技能文档优化'), prevBtn.textContent)
 
@@ -279,6 +282,64 @@ check('dragged position persisted in localStorage',
 /* 8. After the drag's click is consumed, a plain tap still opens */
 await tapFab()
 check('tap after drag opens sheet again', q('[data-dmf-sheet]') !== null)
+
+/* 8b. Status tiers beat MRU; current pinned even with status; 「⇄ 上一个」 stays on MRU partner */
+{
+  // Right now current session is sC (tone=done) and MRU head pair is ['sC', 'sA'].
+  const nextById = { ...listState.byId }
+  nextById.sP = { id: 'sP', title: '权限确认会话', displayTitle: '权限确认会话', cwd: '/work/tke', updatedAt: now - 7_200_000, running: false, blank: false, retainedBy: { mainView: 0 } }
+  nextById.sD = { id: 'sD', title: '报错未读会话', displayTitle: '报错未读会话', cwd: '/work/dsh-agent', updatedAt: now - 3_600_000, running: false, blank: false, retainedBy: { mainView: 0 } }
+  nextById.sPlainNew = { id: 'sPlainNew', title: '刚更新但没状态', displayTitle: '刚更新但没状态', cwd: '/work/dsh-agent', updatedAt: now - 1_000, running: false, blank: false, retainedBy: { mainView: 0 } }
+  await act(async () => {
+    listState = { ...listState, ids: [...listState.ids, 'sP', 'sD', 'sPlainNew'], byId: nextById }
+    listStore.set(listState)
+    const nextStatus = new Map(statusStore.getSnapshot())
+    nextStatus.set('sP', { running: false, pendingInteraction: { kind: 'approval' }, completionUnread: false, completionFailed: false })
+    nextStatus.set('sD', { running: false, pendingInteraction: undefined, completionUnread: false, completionFailed: true })
+    statusStore.set(nextStatus)
+  })
+  const sortedIds = sessionIdsRendered()
+  check('pending sP outranks running sB, and all statused rows outrank plain idle rows regardless of recency',
+    sortedIds.join(',') === 'sC,sP,sB,sD,sA,sPlainNew,sOld', sortedIds.join(','))
+  check('current session sC (itself done-unread) stays pinned at index 0 ahead of pending sP', sortedIds[0] === 'sC')
+  check('row data-status-rank tiers: pending=0, running=1, failed=2, plain=3',
+    q('[data-dmf-session="sP"]')?.getAttribute('data-status-rank') === '0'
+      && q('[data-dmf-session="sB"]')?.getAttribute('data-status-rank') === '1'
+      && q('[data-dmf-session="sD"]')?.getAttribute('data-status-rank') === '2'
+      && q('[data-dmf-session="sA"]')?.getAttribute('data-status-rank') === '3')
+  check('sort-order hint line rendered above list', q('[data-dmf-sortnote]') !== null)
+
+  // sP (pending) sits at row #2, but 「⇄ 上一个」 must still target MRU partner sA, never sP.
+  const prevBtn8b = q('[data-dmf-action="prev"]')
+  check('「⇄ 上一个」 ignores row-2 pending session and keeps MRU partner (sA)',
+    prevBtn8b.textContent.includes('技能文档优化') && !prevBtn8b.textContent.includes('权限确认会话'), prevBtn8b.textContent)
+  await clickBtn(prevBtn8b)
+  check('tapping 「⇄ 上一个」 switches to MRU partner sA even when sP is higher in status',
+    opened.at(-1) === 'sA' && q('[data-dmf-sheet]') === null)
+  await tapFab()
+  // Now current is sA; pending sP stays at row #2 while MRU partner is sC -> prev must be sC.
+  const prevBtn8c = q('[data-dmf-action="prev"]')
+  check('after switching to sA, 「⇄ 上一个」 still points to MRU partner sC (ping-pong intact)',
+    prevBtn8c.textContent.includes('网关联调') && q('[data-dmf-session="sP"]') !== null, prevBtn8c.textContent)
+  await clickBtn(prevBtn8c)
+  check('ping-pong back to sC works with pending session in list', opened.at(-1) === 'sC')
+
+  // Clean up injected sessions so later tests run on the base fixture.
+  const restoredById = { ...listState.byId }
+  delete restoredById.sP
+  delete restoredById.sD
+  delete restoredById.sPlainNew
+  await act(async () => {
+    listState = { ...listState, ids: listState.ids.filter(id => id !== 'sP' && id !== 'sD' && id !== 'sPlainNew'), byId: restoredById }
+    listStore.set(listState)
+    const nextStatus = new Map(statusStore.getSnapshot())
+    nextStatus.delete('sP')
+    nextStatus.delete('sD')
+    statusStore.set(nextStatus)
+  })
+  await tapFab() // leave sheet open for section 9's Escape test
+  check('sheet open after cleanup', q('[data-dmf-sheet]') !== null)
+}
 
 /* 9. Escape closes sheet and is captured before global handlers (no turn interrupt) */
 let bubbleSawEscape = false
