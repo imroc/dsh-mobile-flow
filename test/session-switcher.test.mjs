@@ -201,6 +201,7 @@ async function clickBtn(el) {
 check('FAB rendered on touch/narrow device', q('[data-dmf-fab]') !== null)
 check('sheet initially closed', q('[data-dmf-sheet]') === null)
 check('switcher stylesheet injected once', qa('style[data-plugin="dsh-mobile-flow-switcher"]').length === 1)
+check('top header hidden by default on narrow/touch (<html> marker set)', document.documentElement.getAttribute('data-mobile-top-hidden') === '1')
 check('FAB shows attention badge for unread completion in another session', q('[data-dmf-badge]')?.textContent === '1')
 
 /* 2. Open via tap: does not autofocus search / pop keyboard */
@@ -297,12 +298,29 @@ check('click inside sheet keeps it open', q('[data-dmf-sheet]') !== null)
 await clickBtn(q('[data-dmf-backdrop]'))
 check('click backdrop closes sheet', q('[data-dmf-sheet]') === null)
 
+/* 10b. Top-header toggle button in panel: shown <-> hidden, persists, closes sheet */
+await tapFab()
+const topBtn = q('[data-dmf-action="toggle-top"]')
+check('panel exposes top-header toggle in hidden state', topBtn !== null && topBtn.getAttribute('data-top-hidden') === '1' && topBtn.textContent.includes('已隐藏'))
+await clickBtn(topBtn)
+check('tapping toggle-top shows top (removes marker), persists "shown", closes sheet',
+  document.documentElement.hasAttribute('data-mobile-top-hidden') === false
+    && window.localStorage.getItem('dsh-mobile-flow:top-header') === 'shown'
+    && q('[data-dmf-sheet]') === null)
+await tapFab()
+check('reopened panel shows top toggle in shown state', q('[data-dmf-action="toggle-top"]')?.getAttribute('data-top-hidden') === '0')
+await clickBtn(q('[data-dmf-action="toggle-top"]'))
+check('tapping toggle-top again hides top and persists "hidden"',
+  document.documentElement.getAttribute('data-mobile-top-hidden') === '1'
+    && window.localStorage.getItem('dsh-mobile-flow:top-header') === 'hidden')
+
 /* 11. Page-level escape hatch hides FAB for this page without persisting off */
 await tapFab()
 await clickBtn(q('[data-dmf-action="hide-fab"]'))
 check('「本次隐藏悬浮钮」removes FAB and sheet immediately', q('[data-dmf-fab]') === null && q('[data-dmf-sheet]') === null)
 check('page hide does NOT persist off to localStorage (refresh recovers)',
   window.localStorage.getItem('dsh-mobile-flow:session-switcher') === null)
+check('page-level FAB hide also releases top-header hide (never locks user out)', document.documentElement.hasAttribute('data-mobile-top-hidden') === false)
 
 /* 12. Persistent off override + desktop default gate */
 await act(async () => { window.localStorage.setItem('dsh-mobile-flow:session-switcher', 'off'); window.dispatchEvent(new window.Event('dsh-mobile-flow:switcher-pref')) })
@@ -313,11 +331,12 @@ check('mouse desktop (wide + non-touch) hides FAB by default', q('[data-dmf-fab]
 
 await act(async () => { window.localStorage.setItem('dsh-mobile-flow:session-switcher', 'on'); window.dispatchEvent(new window.Event('dsh-mobile-flow:switcher-pref')) })
 check('explicit localStorage on forces FAB on desktop for testing', q('[data-dmf-fab]') !== null)
+check('top header marker active while switcher enabled and topHidden=true', document.documentElement.getAttribute('data-mobile-top-hidden') === '1')
 
 /* 13. Unmount cleans up DOM and stylesheet */
 await act(async () => { root.unmount() })
 for (const d of disposers.splice(0).reverse()) { try { d() } catch {} }
-check('unmount removes switcher DOM and stylesheet', mountEl.childElementCount === 0 && qa('style[data-plugin="dsh-mobile-flow-switcher"]').length === 0)
+check('unmount removes switcher DOM, stylesheet and restores top header', mountEl.childElementCount === 0 && qa('style[data-plugin="dsh-mobile-flow-switcher"]').length === 0 && document.documentElement.hasAttribute('data-mobile-top-hidden') === false)
 
 if (failures.length > 0) {
   console.error(`\nFAILED (${failures.length}): ${failures.join(' | ')}`)

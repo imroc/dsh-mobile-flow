@@ -6,7 +6,7 @@ Three mobile improvements for the [DeepSeek Harness](https://github.com/deepseek
 
 1. **In-flow composer** — on narrow screens (≤720px) the input bar and AI confirmation cards scroll with the page instead of pinning to the viewport floor, so swiping up gives the message transcript the full screen back.
 2. **Native input takeover** — on narrow screens **and on any touch device** (a large tablet included) the draft surface becomes a native `<textarea>`, sidestepping the Lexical contenteditable IME flow that swallows text on Android/HarmonyOS keyboards (voice input most of all).
-3. **One-handed session switcher** — on narrow or touch devices a draggable floating button on the right edge opens a half-height bottom sheet of recent sessions with live status dots, one-tap switch-back (⇄) and on-demand search, so switching sessions never requires reaching the top-left corner with one thumb.
+3. **One-handed session switcher** — on narrow or touch devices a draggable floating button on the right edge opens a half-height bottom sheet of recent sessions with live status dots, one-tap switch-back (⇄), on-demand search and a top-header visibility toggle, so switching sessions never requires reaching the top-left corner with one thumb; the top header stack is hidden by default to give the transcript more room.
 
 A client-side style overlay plus slot components. No product source is modified; removing the plugin restores the stock behavior exactly.
 
@@ -41,6 +41,8 @@ On viewports ≤720px (the same breakpoint the official question card uses) the 
     - **Entry**: a 40×40 list-switch floating button on the right edge (default placed clear of the composer card and of the bottom context-meter row). **Tap** opens/closes the panel; **press and drag vertically** moves it (touch movement over 8px counts as drag; position persists in localStorage). A small count badge appears when other sessions await input or have unread completions.
     - **Sheet**: a bottom sheet about 56% of viewport height that **never auto-focuses an input or pops the IME on open**. Three large buttons on top: 「＋ 新会话」 (official new-session flow), 「⇄ 上一个」 (subtitle shows the target session's title; tap again to switch back), 「搜索」 (tap to focus and raise the IME; live title/workspace filtering; Enter opens the first match).
     - **List**: current session first with a ✓, the rest ordered by local MRU (most recently opened first, never hidden inside collapsed workspaces). Each row shows a status dot (pending / spinning running ring / failed unread / completed unread, with running sub-agent counts), title, owning workspace and relative time. Visibility matches the stock sidebar: sub-agent, side, archived and non-current blank draft sessions are hidden.
+    - **Top-header toggle (hidden by default)**: a row button 「顶部标题与工具栏」 below the three main buttons shows the current state in a badge (「已隐藏 · 点按展开」 / 「显示中 · 点按隐藏」). One tap toggles the header and closes the sheet immediately so the reclaimed space is visible at once; the choice persists in localStorage. It hides DSH's native session `<header data-window-drag>` (title, tool row, 「对话/轨迹/…」 tabs) and the floating `[data-shell-leading]` seat, and—when `@wenbin_wb/dsh-bridge` is installed—collapses its fixed `.dsh-mobile-app-header` together with its 52px layout reservation by overriding `--dsh-mobile-header-h` to `0px` (all selectors use stable `data-*` attributes or the fixed bridge class name; works without bridge too). On a 390×844 viewport the transcript scroller grows from `y=138, height 706px` to `y=0, height 844px` (+138px).
+    - **Lockout-proof linkage**: the `data-mobile-top-hidden` attribute on `<html>` is applied only while the switcher is enabled and top-hide is active. Disabling the switcher, using the footer's page-hide button, widening to a mouse desktop, or unmounting the plugin **always restores the top header** automatically.
     - **Switch & dismiss**: tapping a row calls the official `uiWorkspace.openSession` navigation and closes the sheet (blurring any input so the IME drops). Dismiss by tapping the backdrop, the × button, or Escape (captured so Escape never reaches global "interrupt running turn" handlers). A footer button 「本次隐藏悬浮钮」 hides the FAB for this page only — a refresh always brings it back.
 
 **A mouse-driven desktop is completely unaffected** (a touch device is taken over however wide it is — that is the point of this change).
@@ -117,11 +119,15 @@ localStorage.removeItem("dsh-mobile-flow:session-switcher");     // back to defa
 // FAB height on the right-hand track (0~1; dragging writes it automatically)
 localStorage.removeItem("dsh-mobile-flow:session-fab-pos");      // reset to default height (after reload)
 
+// Top header visibility (default hidden on narrow/touch; "shown" shows by default)
+localStorage.setItem("dsh-mobile-flow:top-header", "shown");   // show top header by default
+localStorage.setItem("dsh-mobile-flow:top-header", "hidden");  // hide top header (default)
+localStorage.removeItem("dsh-mobile-flow:top-header");         // clear preference back to default (hidden)
 // Local MRU list — normally never needs manual clearing
 localStorage.removeItem("dsh-mobile-flow:session-mru");
 ```
 
-One-shot URL flags: `?dsh-mobile-switcher=off` / `?dsh-mobile-switcher=on`. Tokenized launch URLs have their query rewritten by the shell before plugins apply, so prefer localStorage or the sheet's footer hide button (which always restores on refresh).
+One-shot URL flags: `?dsh-mobile-switcher=off` / `?dsh-mobile-switcher=on`, and `?dsh-mobile-top=show` / `?dsh-mobile-top=hide` for the top header. Tokenized launch URLs have their query rewritten by the shell before plugins apply, so prefer localStorage or the sheet's footer hide button (which always restores on refresh).
 
 ## Verify
 
@@ -136,7 +142,7 @@ Open a session on a phone (or a desktop DevTools window narrowed to ≤720px) �
 - The v0.6.0 regression to watch: **no layout movement while typing** — the field's height stays put until focus
   leaves, and only then follows the content.
 - Widen the window: the stock behavior returns on a **mouse-driven** desktop; a tablet/phone stays taken over however wide it gets (the tool row keeps the 「输入法✓」 chip).
-- Session switcher: tapping the right-edge FAB toggles the sheet while dragging only moves the button; opening the sheet never pops the IME; 「⇄ 上一个」ping-pongs between two sessions; tapping a row switches and closes; the footer hide button brings the FAB back on refresh; mouse desktops never see it by default.
+- Session switcher: tapping the right-edge FAB toggles the sheet while dragging only moves the button; opening the sheet never pops the IME; 「⇄ 上一个」ping-pongs between two sessions; tapping a row switches and closes; the footer hide button brings both the FAB and the top header back on refresh; mouse desktops never see the FAB or lose their top header by default.
 
 ## Update discipline (this plugin's convention)
 
@@ -332,12 +338,15 @@ things, that **typing writes nothing to the page DOM**.
 1. **Cordis namespace accessor proxies throw outside `ctx.get`**: `ctx.get("uiSession")` reads the service store directly and returns `undefined` (namespace accessors live in `reflect.props`, not `store`), so falling back to `ctx["uiSession"]` returns a `NamespaceHandler` proxy that throws `cannot get property "uiSession:sessionStatus" without inject` later when the component reads `.sessionStatus`, crashing the slot entry. Fix: always call `ctx.get("<exact service key>")` (e.g. `"uiSession:sessionStatus"`) and never fall back to `ctx[name]`. Unit tests wrap `ctx` in a strict Proxy that throws on undeclared property reads.
 2. **Touch-synthesized `click` fires in a later task than `setTimeout(0)`**: toggling the sheet in `pointerup` and clearing a suppress-click flag with `setTimeout(0)` let the browser's delayed synthesized `click` immediately toggle the just-opened sheet closed. Fix: taps are handled **only in `click`**; pointer handlers only drag and set a one-shot drag flag consumed by the trailing `click` (with a 500 ms safety expiry). Tests dispatch `click` asynchronously after a timeout.
 
+**v0.10.0 (top-header visibility toggle, hidden by default)** adds the panel row toggle (`localStorage["dsh-mobile-flow:top-header"]`, URL `?dsh-mobile-top=show|hide`), hiding the native session header, `[data-shell-leading]` and—via `--dsh-mobile-header-h: 0px`—`dsh-bridge`'s fixed mobile header and its 52px offset. The `<html>` marker is managed inside a React effect gated on `enabled && !hiddenPage && topHidden`, so every escape path (switcher off, page-hide FAB, desktop viewport, unmount) restores the top header.
+
 ## Known limits
 
 - While the takeover is active, inline chip/decoration rendering inside the draft (e.g. `@` reference decorations) is not shown; entering a command claim switches back to the stock editor automatically.
 - Pasting an image is implemented by forwarding the paste to the official attachment intake; browsers that refuse a constructed paste event fall back to the paperclip picker.
 - IME candidate/assist behavior itself belongs to the system keyboard and is outside the plugin's control.
 - **While a turn streams and the field holds uncommitted text**, that button means Send (queue/steer) and no Stop affordance is offered — clear the field to interrupt. This matches the product's own choice of Send as the primary action whenever a draft exists.
+- With the top header hidden, switch views (Chat/Trajectory tabs) by tapping the FAB and toggling 「顶部标题与工具栏」 back on first (the sheet also offers a direct 「＋ 新会话」 button).
 - The switcher deliberately binds **no screen-edge swipe gestures** (OS back-swipe zones cannot be reliably overridden). The MRU order lives in the current browser's localStorage and does not sync across browsers/devices. Non-current blank drafts follow the stock visibility rule and are hidden from the list.
 
 ## Development
