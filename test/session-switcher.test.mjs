@@ -201,6 +201,10 @@ async function clickBtn(el) {
 check('FAB rendered on touch/narrow device', q('[data-dmf-fab]') !== null)
 check('sheet initially closed', q('[data-dmf-sheet]') === null)
 check('switcher stylesheet injected once', qa('style[data-plugin="dsh-mobile-flow-switcher"]').length === 1)
+check('switcher stylesheet keeps footer hide-button rule and list rule (CSS integrity)',
+  qa('style[data-plugin="dsh-mobile-flow-switcher"]')[0].textContent.includes('.dmf-ss-hidebtn {')
+    && qa('style[data-plugin="dsh-mobile-flow-switcher"]')[0].textContent.includes('.dmf-ss-list {')
+    && !qa('style[data-plugin="dsh-mobile-flow-switcher"]')[0].textContent.includes('.dmf-ss-toprow'))
 check('top header hidden by default on narrow/touch (<html> marker set)', document.documentElement.getAttribute('data-mobile-top-hidden') === '1')
 check('FAB shows attention badge for unread completion in another session', q('[data-dmf-badge]')?.textContent === '1')
 
@@ -307,7 +311,7 @@ check('tap after drag opens sheet again', q('[data-dmf-sheet]') !== null)
       && q('[data-dmf-session="sB"]')?.getAttribute('data-status-rank') === '1'
       && q('[data-dmf-session="sD"]')?.getAttribute('data-status-rank') === '2'
       && q('[data-dmf-session="sA"]')?.getAttribute('data-status-rank') === '3')
-  check('sort-order hint line rendered above list', q('[data-dmf-sortnote]') !== null)
+  check('sort-order hint line is NOT rendered (space saved for session rows)', q('[data-dmf-sortnote]') === null && !q('[data-dmf-sheet]').textContent.includes('同档按最近打开'))
 
   // sP (pending) sits at row #2, but 「⇄ 上一个」 must still target MRU partner sA, never sP.
   const prevBtn8b = q('[data-dmf-action="prev"]')
@@ -362,7 +366,12 @@ check('click backdrop closes sheet', q('[data-dmf-sheet]') === null)
 /* 10b. Top-header toggle button in panel: shown <-> hidden, persists, closes sheet */
 await tapFab()
 const topBtn = q('[data-dmf-action="toggle-top"]')
-check('panel exposes top-header toggle in hidden state', topBtn !== null && topBtn.getAttribute('data-top-hidden') === '1' && topBtn.textContent.includes('已隐藏'))
+check('top-header toggle sits in the single 4-button action row (4 equal buttons, no separate toprow)',
+  topBtn !== null && topBtn.classList.contains('dmf-ss-act') && topBtn.closest('.dmf-ss-actions') !== null
+    && qa('.dmf-ss-actions .dmf-ss-act').length === 4 && qa('[data-dmf-sheet] .dmf-ss-act').length === 4)
+check('panel exposes top-header toggle in hidden state (顶部 + 已隐藏)', topBtn !== null && topBtn.getAttribute('data-top-hidden') === '1' && topBtn.textContent.includes('顶部') && topBtn.textContent.includes('已隐藏'))
+check('panel has no 「切换会话」 title text and no toprow container',
+  q('.dmf-ss-titlebar') === null && !q('[data-dmf-sheet]').textContent.includes('切换会话') && !q('[data-dmf-sheet]').textContent.includes('点按展开'))
 await clickBtn(topBtn)
 check('tapping toggle-top shows top (removes marker), persists "shown", closes sheet',
   document.documentElement.hasAttribute('data-mobile-top-hidden') === false
