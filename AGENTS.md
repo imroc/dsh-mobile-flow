@@ -10,7 +10,7 @@ Everything here is **project-portable**: do not write local machine facts (paths
 lib/index.js        host half (bundles only; no build step)
 lib/client.js       browser half: __ModuleLoader__ closure factory, hand-written, no build step
 cordis.patch.yml    bundle insert row
-test/               node:test-style jsdom tests (takeover / input gate)
+test/               node:test-style jsdom tests (takeover / input gate / overlay view / session switcher)
 README.md / README.zh.md   user docs (keep both in sync when behaviour changes)
 ```
 

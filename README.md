@@ -2,12 +2,13 @@
 
 **English** | [简体中文](README.zh.md)
 
-Two mobile fixes for the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh) Web UI:
+Three mobile improvements for the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh) Web UI:
 
 1. **In-flow composer** — on narrow screens (≤720px) the input bar and AI confirmation cards scroll with the page instead of pinning to the viewport floor, so swiping up gives the message transcript the full screen back.
 2. **Native input takeover** — on narrow screens **and on any touch device** (a large tablet included) the draft surface becomes a native `<textarea>`, sidestepping the Lexical contenteditable IME flow that swallows text on Android/HarmonyOS keyboards (voice input most of all).
+3. **One-handed session switcher** — on narrow or touch devices a draggable floating button on the right edge opens a half-height bottom sheet of recent sessions with live status dots, one-tap switch-back (⇄) and on-demand search, so switching sessions never requires reaching the top-left corner with one thumb.
 
-A client-side overlay plus one slot component. No product source is modified; removing the plugin restores the stock behavior exactly.
+A client-side style overlay plus slot components. No product source is modified; removing the plugin restores the stock behavior exactly.
 
 ## The problems
 
@@ -18,6 +19,10 @@ The stock Web UI pins the composer seat with `position: sticky; bottom: 0`. That
 ### 2. Mobile IMEs clear text you already typed
 
 The stock composer's text surface is a **Lexical contenteditable** (`createEditor` + `registerPlainText` in `packages/client/ui-conversation`). Android IMEs — voice keyboards above all — drive composition through Chrome's `InputConnection → beforeinput("insertCompositionText")` recomposition flow, and a framework editor answers those events by writing its own state back into the DOM. The text being composed, and on recomposition text already committed, gets wiped. A native `<textarea>` is edited by the platform itself and never enters that fight, which is why the same IME behaves in an ordinary textarea comment box.
+
+### 3. Reaching the top-left to switch sessions one-handed
+
+On a phone the session list entry sits at the top-left, out of a right thumb's reach, while both physical screen edges are the OS back-swipe gesture zones (DSH Web itself ships no edge-swipe drawer gesture). A draggable session-switcher button on the right thumb zone opens a bottom-half sheet where every row sits inside the thumb arc.
 
 ## What it does
 
@@ -32,6 +37,11 @@ On viewports ≤720px (the same breakpoint the official question card uses) the 
 7. **Native input takeover** — narrow screens and touch devices are taken over by default (a mouse-driven desktop is left alone); the draft surface is drawn by a native textarea whose metrics match the stock box exactly (geometry is measured from the live composer every frame the card relayouts). Enter still performs the official send gesture (including `/` menu arbitration and the busy-Enter policy), file pastes are forwarded to the official attachment intake, and locked states follow the product's own editability gate.
 8. **The send button follows the field** — as soon as the field holds text, the send button reads as enabled (a live blue circle instead of the disabled grey one) and one tap sends it (queue/steer while a turn streams), with the tap's own trailing `click` swallowed so the product can never read that same tap as an interrupt (v0.8.1). While typing that state is painted by pure CSS with **zero DOM writes**, so the "no DOM movement while typing" invariant stands.
 9. **The switch is not a phone control** — the tool-row 「输入法✓/✗」 chip renders on every viewport, so a large tablet always has a one-tap say in this; it is also the fallback for a device the default gate fails to recognise as touch.
+10. **One-handed session switcher (draggable FAB + half-height bottom sheet; on by default on narrow or touch devices)**:
+    - **Entry**: a 40×40 list-switch floating button on the right edge (default placed clear of the composer card and of the bottom context-meter row). **Tap** opens/closes the panel; **press and drag vertically** moves it (touch movement over 8px counts as drag; position persists in localStorage). A small count badge appears when other sessions await input or have unread completions.
+    - **Sheet**: a bottom sheet about 56% of viewport height that **never auto-focuses an input or pops the IME on open**. Three large buttons on top: 「＋ 新会话」 (official new-session flow), 「⇄ 上一个」 (subtitle shows the target session's title; tap again to switch back), 「搜索」 (tap to focus and raise the IME; live title/workspace filtering; Enter opens the first match).
+    - **List**: current session first with a ✓, the rest ordered by local MRU (most recently opened first, never hidden inside collapsed workspaces). Each row shows a status dot (pending / spinning running ring / failed unread / completed unread, with running sub-agent counts), title, owning workspace and relative time. Visibility matches the stock sidebar: sub-agent, side, archived and non-current blank draft sessions are hidden.
+    - **Switch & dismiss**: tapping a row calls the official `uiWorkspace.openSession` navigation and closes the sheet (blurring any input so the IME drops). Dismiss by tapping the backdrop, the × button, or Escape (captured so Escape never reaches global "interrupt running turn" handlers). A footer button 「本次隐藏悬浮钮」 hides the FAB for this page only — a refresh always brings it back.
 
 **A mouse-driven desktop is completely unaffected** (a touch device is taken over however wide it is — that is the point of this change).
 
@@ -41,6 +51,7 @@ The plugin ships a browser half (`exports["./client"]`, declared via `dsh.client
 
 - **Layout half**: one `<style>` tag with `@media (max-width: 720px)` overrides, removed on unload — fully reversible. All selectors target the product's stable `data-*` attributes (`data-composer-seat`, `data-conversation-scroll`, `data-phase`, `data-slot`), never CSS-Modules-hashed class names. The sticky-to-static switch and the `--dsh-composer-height: 0px` re-anchor are guarded by the plugin-owned `data-mobile-in-flow-view` marker on `[data-conversation-scroll]`. A small DOM guard sets that marker only when the active View is an ordinary in-flow view: it leaves composer-overlay views alone, recognising both the ≤0.3 `data-conversation-composer-overlay` attribute and the 0.4 contract where an overlay View extends under the composer with a negative bottom margin (the marker is dropped before probing so the plugin's own height override cannot hide it). This keeps trajectory, stats and other overlay Views on the official sticky seat with their real `--dsh-composer-height` clearance.
 - **Input half**: registered into the official `conversation.input.overlay` slot (a session-scope seat inside the composer card) with the standard props it carries (`useInput` / `inputActions`). Every keystroke is mirrored into the official input machine (`conversation.input.for(ctx).setDraft`), while the read side subscribes to the same store's live snapshot — so the send button, placeholder, `/` trigger pipeline, attachments and draft persistence all keep working, with no stale-render race to clobber fast typing. The Lexical editor keeps its layout box (hidden, never removed) because that box is what sizes the card for the mirrored draft.
+- **Session switcher half**: registered into the root-level `shell.overlay` slot (independent of whether the composer has scrolled off screen), injecting and removing its own `<style>` tag with mount/unmount. `sessions.list`, `workspaces.list` and `uiSession:sessionStatus` are read via `ctx.get(name)` (Cordis `ReflectService.get` reads the service store directly without the `inject` requirement) — **never** fall back to `ctx[name]`, which goes through the context Proxy `without inject` check or returns a namespace accessor proxy that throws on the next property read. Navigation uses only `ctx.uiWorkspace.openSession(id)` and `ctx.uiWorkspace.startSession()`. MRU order is kept in localStorage (`dsh-mobile-flow:session-mru`).
 - **Scope**: the takeover owns the surface in `plain` and `sending`. `sending` is the 0.2.2 phase where a just-sent draft stays in a read-only editor until the Host accepts it; keeping the takeover there (with the field read-only, the draft clearing only on acceptance) is what stops every send from unmounting the textarea and dropping focus to `<body>` — otherwise each message costs a fresh tap. A claim (a `/` command picked from the menu, adjudicating, submitting) hands the surface straight back to the stock editor — command tokens and chips are state a plain-text mirror cannot reproduce.
 
 ## Requirements
@@ -96,6 +107,22 @@ localStorage.setItem("dsh-mobile-flow:growth", "none");  // always the floor hei
 localStorage.removeItem("dsh-mobile-flow:growth");       // back to default
 ```
 
+The session-switcher FAB defaults to **on for narrow viewports or touch devices** (hidden on mouse desktops):
+
+```js
+localStorage.setItem("dsh-mobile-flow:session-switcher", "off"); // disable the switcher FAB entirely
+localStorage.setItem("dsh-mobile-flow:session-switcher", "on");  // force-show even on a mouse desktop (debugging)
+localStorage.removeItem("dsh-mobile-flow:session-switcher");     // back to default: narrow or touch
+
+// FAB height on the right-hand track (0~1; dragging writes it automatically)
+localStorage.removeItem("dsh-mobile-flow:session-fab-pos");      // reset to default height (after reload)
+
+// Local MRU list — normally never needs manual clearing
+localStorage.removeItem("dsh-mobile-flow:session-mru");
+```
+
+One-shot URL flags: `?dsh-mobile-switcher=off` / `?dsh-mobile-switcher=on`. Tokenized launch URLs have their query rewritten by the shell before plugins apply, so prefer localStorage or the sheet's footer hide button (which always restores on refresh).
+
 ## Verify
 
 Open a session on a phone (or a desktop DevTools window narrowed to ≤720px) — **a tablet works the same at any width**:
@@ -109,6 +136,7 @@ Open a session on a phone (or a desktop DevTools window narrowed to ≤720px) �
 - The v0.6.0 regression to watch: **no layout movement while typing** — the field's height stays put until focus
   leaves, and only then follows the content.
 - Widen the window: the stock behavior returns on a **mouse-driven** desktop; a tablet/phone stays taken over however wide it gets (the tool row keeps the 「输入法✓」 chip).
+- Session switcher: tapping the right-edge FAB toggles the sheet while dragging only moves the button; opening the sheet never pops the IME; 「⇄ 上一个」ping-pongs between two sessions; tapping a row switches and closes; the footer hide button brings the FAB back on refresh; mouse desktops never see it by default.
 
 ## Update discipline (this plugin's convention)
 
@@ -299,12 +327,18 @@ input box and remembers the choice — no device can be left stuck.
 **Verified on a live page**: `test/probe-live.mjs` drives the real app over CDP (390x844) and asserts, among other
 things, that **typing writes nothing to the page DOM**.
 
+**v0.9.0 (one-handed session switcher)** adds the `shell.overlay` session switcher. Live Chromium verification on a 390×844 mobile viewport with real CDP touch events (`Input.dispatchTouchEvent`) caught two platform behaviours that jsdom cannot reproduce, both now covered by regression tests:
+
+1. **Cordis namespace accessor proxies throw outside `ctx.get`**: `ctx.get("uiSession")` reads the service store directly and returns `undefined` (namespace accessors live in `reflect.props`, not `store`), so falling back to `ctx["uiSession"]` returns a `NamespaceHandler` proxy that throws `cannot get property "uiSession:sessionStatus" without inject` later when the component reads `.sessionStatus`, crashing the slot entry. Fix: always call `ctx.get("<exact service key>")` (e.g. `"uiSession:sessionStatus"`) and never fall back to `ctx[name]`. Unit tests wrap `ctx` in a strict Proxy that throws on undeclared property reads.
+2. **Touch-synthesized `click` fires in a later task than `setTimeout(0)`**: toggling the sheet in `pointerup` and clearing a suppress-click flag with `setTimeout(0)` let the browser's delayed synthesized `click` immediately toggle the just-opened sheet closed. Fix: taps are handled **only in `click`**; pointer handlers only drag and set a one-shot drag flag consumed by the trailing `click` (with a 500 ms safety expiry). Tests dispatch `click` asynchronously after a timeout.
+
 ## Known limits
 
 - While the takeover is active, inline chip/decoration rendering inside the draft (e.g. `@` reference decorations) is not shown; entering a command claim switches back to the stock editor automatically.
 - Pasting an image is implemented by forwarding the paste to the official attachment intake; browsers that refuse a constructed paste event fall back to the paperclip picker.
 - IME candidate/assist behavior itself belongs to the system keyboard and is outside the plugin's control.
 - **While a turn streams and the field holds uncommitted text**, that button means Send (queue/steer) and no Stop affordance is offered — clear the field to interrupt. This matches the product's own choice of Send as the primary action whenever a draft exists.
+- The switcher deliberately binds **no screen-edge swipe gestures** (OS back-swipe zones cannot be reliably overridden). The MRU order lives in the current browser's localStorage and does not sync across browsers/devices. Non-current blank drafts follow the stock visibility rule and are hidden from the list.
 
 ## Development
 
@@ -313,6 +347,7 @@ npm install --no-save jsdom react@18 react-dom@18
 node test/takeover.test.mjs      # runs the real client bundle in a jsdom composer card
 node test/probe-live.mjs <token> # live app: takeover contract + diagnostics switches (CDP, 390x844)
 node test/probe-send.mjs <token> # live app: the send button's look, one-tap send, the running turn
+node test/session-switcher.test.mjs # jsdom: session-switcher FAB & sheet (tap/drag/search/ping-pong/escape hatches)
 ```
 
 The launch token comes from `journalctl --user -u dsh-web | grep -o 'token=[A-Za-z0-9_-]*' | tail -1`
@@ -328,6 +363,7 @@ stock editor. It exists because a broken entry renders nothing visible — only 
 - Bundle install: `dsh plugin --profile web remove dsh-mobile-flow`
 - Manual: remove the dependency and the `dsh.profile.bundles` entry, restart `dsh web`
 - Temporarily: `localStorage.setItem("dsh-mobile-flow:input", "off")` and refresh (turns off the native input only; the layout fixes stay)
+- Session switcher only: `localStorage.setItem("dsh-mobile-flow:session-switcher", "off")` and refresh
 
 No product source is modified; upgrades do not overwrite it.
 

@@ -2,12 +2,13 @@
 
 [English](README.md) | **简体中文**
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）Web UI 的移动端插件，两件事：
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）Web UI 的移动端插件，三件事：
 
 1. **in-flow composer**：窄屏（≤720px）时输入框与 AI 确认选择框随页面滚动，而不是钉死在屏幕底部——上滑阅读时消息区拿回全屏空间。
 2. **原生输入框接管**：窄屏**或触屏设备**（大屏平板同样在内）时输入区换成原生 `<textarea>`，绕开 Lexical contenteditable 在 Android/鸿蒙输入法（尤其是语音输入）下吞字/清空已输入文字的问题。
+3. **单手会话切换**：窄屏或触屏设备在屏幕右侧常驻一个可上下拖动的「会话切换」悬浮小钮，点按弹出只占下半屏的会话面板（最近会话平铺 + 运行/未读状态点 + 一键「⇄ 上一个」来回切 + 按需搜索），右手单持不用够左上角。
 
-纯客户端实现（CSS overlay + 一个 slot 组件），不修改产品源码；卸载插件即完全还原官方行为。
+纯客户端实现（样式覆盖 + 输入框与全局浮层 slot 组件），不修改产品源码；卸载插件即完全还原官方行为。
 
 ## 解决的问题
 
@@ -18,6 +19,10 @@
 ### 2. 手机输入法输入后文字被清空
 
 官方 composer 的文本面是 **Lexical contenteditable**（`packages/client/ui-conversation` 里 `createEditor` + `registerPlainText`）。Android 输入法（语音输入尤其明显）走 Chrome 的 `InputConnection → beforeinput("insertCompositionText")` 重组流程，框架编辑器会用自身 state 回写 DOM 来应答这些事件——正在拼写的文字、乃至重组时已提交的文字就被抹掉。原生 `<textarea>` 由平台自己编辑，不参与这场 DOM 与 state 的拉锯，所以同一个输入法在普通 textarea 评论框里一切正常（例如博客评论区的输入框）。
+
+### 3. 右手单持切会话太远，左滑又撞上系统返回
+
+手机上会话列表入口在左上角，右手单持时大拇指够不到；而屏幕左右物理边缘是系统「侧滑返回」手势的热区（DSH Web 本身并没有做边缘滑开侧栏的手势），靠左滑切会话容易误退历史页。会话切换悬浮钮放在右侧拇指自然活动区（避开右下角上下文百分比与输入框），点击在屏幕下半屏展开会话面板，所有列表项都落在拇指可点范围内。
 
 ## 实际效果
 
@@ -32,6 +37,11 @@
 7. **原生输入框接管** —— 窄屏或触屏设备默认接管（鼠标操作的桌面端不动），输入区绘制成原生 textarea，外观、内边距、字号行高与官方完全一致（几何按官方输入区实时测量对齐）。回车仍是官方发送手势（含 `/` 菜单仲裁、busy-Enter 策略），粘贴图片转发给官方附件入口，锁定态跟随官方可编辑性开关。
 8. **发送按钮跟「输入框里有什么」走** —— 只要输入框里有字，右下角发送按钮就是**可点的亮色**（不再是灰的），点一下即发送（运行中的回合则是排队/引导），并且把这一记 tap 自己的尾随 `click` 吞掉，官方就再也不会把同一次点击读成「打断」（v0.8.1）；打字期间这个状态由纯 CSS 驱动，**零 DOM 写入**，不破坏「打字期零 DOM 变动」这条硬约束。
 9. **开关不分屏幕大小** —— 工具行的「输入法✓/✗」在任何视口都显示（不只在手机上），所以「大屏平板要不要用原生输入框」永远有一键可切的地方；它同时也兼容「本插件没识别出这是触屏设备」的情况。
+10. **单手会话切换（悬浮小钮 + 底部半屏面板，窄屏或触屏默认开启）**：
+    - **入口**：屏幕右侧一个 40×40 的「列表⇅」悬浮圆钮（默认在屏幕中上部偏下、远离底部输入框与右下角状态胶囊）。**点按**打开/关闭面板，**按住上下拖动**调整高度（触屏位移超过 8px 才判定为拖动，位置记在该浏览器的 localStorage，刷新保留）；其它会话有待你处理或未读完成时，钮右上角显示小计数徽标。
+    - **面板**：从屏幕底部升起的半屏面板（高约 56% 视口），**打开时不自动聚焦输入框、不弹软键盘**。顶部三颗大按钮：「＋ 新会话」（走官方新建会话流程）、「⇄ 上一个」（副标题实时显示目标会话名，一点切回上一个会话；再点一次切回来）、「搜索」（点击才聚焦弹键盘；输入实时过滤标题/工作区，回车直接打开第一条匹配）。
+    - **列表**：当前会话置顶并带 ✓，其余按本机最近打开顺序（MRU）排列，不按工作区折叠藏起来；每行显示状态圆点（待处理 / 运行中旋转环 / 异常未读 / 已完成未读，含运行中子 Agent 数量）、标题、所属工作区与相对时间。可见性与官方侧栏一致：不显示子 Agent 会话、侧边会话、已归档会话和非当前的空白草稿。
+    - **切换与关闭**：点任意会话行即调用官方导航切过去并自动关面板（切换后会自动失焦、收起软键盘）；点背景遮罩、右上角 × 或按 Esc 关闭（Esc 在捕获阶段只关面板，不会触发全局「打断当前回合」）。面板底部提供「本次隐藏悬浮钮」（只隐藏当前页面这一次，刷新即恢复，不会把自己锁死）。
 
 **鼠标操作的桌面端完全不受影响**（触屏设备即使屏幕很宽也会接管——这正是本次改动要的结果）。
 
@@ -41,6 +51,7 @@
 
 - **布局部分**：注入一个 `<style>` 标签（`@media (max-width: 720px)` 覆盖），卸载时移除标签——完全可逆。所有选择器都瞄准产品的稳定 `data-*` 属性（`data-composer-seat`、`data-conversation-scroll`、`data-phase`、`data-slot`），绝不依赖 CSS Modules 哈希类名。sticky→static 切换与 `--dsh-composer-height: 0px` 重锚定由插件自己的 `data-mobile-in-flow-view` 标记（打在 `[data-conversation-scroll]` 上）守卫：一个轻量 DOM 守卫只在当前 View 是普通 in-flow 视图时打标记，自带 composer overlay 的 View 不打标记——同时识别 ≤0.3 的 `data-conversation-composer-overlay` 属性与 0.4 的新约定（overlay View 用负的 `margin-bottom` 伸到输入框下方；探测前会先摘掉标记，避免插件自己的高度覆盖把负 margin 藏掉）。这样 trajectory、stats 以及其它 overlay 视图继续用官方 sticky 座位和真实的 `--dsh-composer-height` 留白。
 - **输入框部分**：注册进官方的 `conversation.input.overlay` slot（composer 卡片内的会话级插槽），拿到官方标准 props（`useInput` / `inputActions`）。textarea 的每次输入都通过官方输入机（`conversation.input.for(ctx)` 的 `setDraft`）写回，读侧订阅同一个 store 的实时快照——因此发按钮、占位符、`/` 触发管线、附件、草稿持久化全部照常工作，且不会出现「回显旧值把刚输入的字冲掉」的竞态。官方 Lexical 编辑器保留布局盒（隐藏、不删除），卡片高度继续由草稿内容驱动。
+- **会话切换部分**：注册进根级 `shell.overlay` 插槽（独立于输入框是否随滚动离开屏幕），组件挂载时注入自己的样式标签、卸载即移除。读取 `sessions.list`、`workspaces.list` 与 `uiSession:sessionStatus` 全部通过 `ctx.get(name)`（Cordis 的 `ReflectService.get` 直读服务仓库，不要求把服务声明进 `inject`），**不要**回退到 `ctx[name]`——后者会走 context Proxy 的 `without inject` 校验或拿到命名空间 accessor 代理，在读取下一级属性时才在调用处抛错。导航只调 `ctx.uiWorkspace.openSession(id)` 与 `ctx.uiWorkspace.startSession()`，MRU 顺序存在 localStorage（键 `dsh-mobile-flow:session-mru`）。
 - **范围**：接管 `plain` 与 `sending` 两个阶段。`sending` 是 0.2.2 新增的「已发送、等宿主确认」阶段——此时保留接管但把字段置为只读（草稿保留到确认才清空），否则每次发送都会卸载文本框、焦点掉到 `<body>`，发一条要重新点一次输入框。一旦进入 claim（从 `/` 菜单选中命令、adjudicating、submitting），立即把输入面交还官方编辑器——命令 token/chip/装饰是纯文本镜像无法复现的状态。
 
 ## 环境要求
@@ -96,6 +107,22 @@ localStorage.setItem("dsh-mobile-flow:growth", "none");  // 永远固定高度
 localStorage.removeItem("dsh-mobile-flow:growth");       // 恢复默认
 ```
 
+会话切换悬浮钮默认**在窄屏（≤720px）或触屏设备上显示**（鼠标桌面不显示）：
+
+```js
+localStorage.setItem("dsh-mobile-flow:session-switcher", "off"); // 彻底关闭会话切换悬浮钮
+localStorage.setItem("dsh-mobile-flow:session-switcher", "on");  // 强制显示（含鼠标桌面，便于调试）
+localStorage.removeItem("dsh-mobile-flow:session-switcher");     // 恢复默认：窄屏或触屏显示
+
+// 悬浮钮位置（0~1 的小数，表示在右侧轨道上的相对高度；拖一次会自动写入）
+localStorage.removeItem("dsh-mobile-flow:session-fab-pos");      // 位置复位到默认高度（刷新后生效）
+
+// 本机最近打开会话顺序（MRU）——一般无需手动清理
+localStorage.removeItem("dsh-mobile-flow:session-mru");
+```
+
+一次性 URL 参数：`?dsh-mobile-switcher=off`（本页关闭）/ `?dsh-mobile-switcher=on`（本页强制显示）。注意带 `token` 的首次登录链接会被 shell 重写掉 query，长期开关请用上面的 localStorage 或面板底部的「本次隐藏悬浮钮」（后者刷新即恢复，永远能找回）。
+
 ## 验证
 
 手机上（或桌面 DevTools 缩到 ≤720px 窄窗）打开一个会话；**平板上（任何宽度）同样适用**：
@@ -108,6 +135,7 @@ localStorage.removeItem("dsh-mobile-flow:growth");       // 恢复默认
 - 0.2.0 上全新浏览器 profile 首次打开会弹产品的「预览版说明」提示框，先点「继续」再验证——它会夺走焦点并盖在输入框上，不点掉的话下面什么都打不进去。
 - 关键回归点（v0.6.0）：**打字期间不要有任何布局跳动**——字段高度在聚焦期间不变，失焦后才按内容长高。
 - 拉宽窗口：**用鼠标的桌面才恢复官方行为**；平板/手机即使屏幕很宽也应保持接管（工具行有「输入法✓」）。
+- 会话切换：右侧悬浮小钮点按能开/关面板、上下拖动只移动位置不弹面板；打开面板时软键盘不弹；点「⇄ 上一个」在两个会话间来回切；点任意会话行即切换并收起面板；面板底部「本次隐藏悬浮钮」后刷新页面小钮恢复；宽屏鼠标桌面默认看不到小钮。
 
 ## 更新纪律（本插件的约定）
 
@@ -186,6 +214,11 @@ localStorage.removeItem("dsh-mobile-flow:growth");       // 恢复默认
 
 **v0.8.3（0.4.0-rc.1 兼容）**：DSH 0.4 移除了 `data-conversation-composer-overlay`。自带 composer overlay 的 View（trajectory、stats 等）改为用 `margin-block` 的负 `margin-bottom`（由 `--dsh-composer-height` 驱动）伸到输入框下方。旧守卫 `:not(:has([data-conversation-composer-overlay]))` 不改的话会对所有视图恒真，于是移动端规则会把这些 overlay 视图的 sticky 座位改成 static、并把高度变量清零，布局直接坏掉。现在布局规则改由插件自己的 `data-mobile-in-flow-view` 标记守卫；一个轻量 DOM 守卫只在当前 View 是普通 in-flow 视图时打标记——同时识别 ≤0.3 的旧属性和 0.4 的负 margin 约定；探测前先摘掉标记，避免插件自己的 `--dsh-composer-height: 0px` 覆盖把负 margin 藏掉；只有当前 View 根元素或座位高度变化时才重测。已用 jsdom（`test/overlay-view.test.mjs`）与运行中的 `0.4.0-rc.1` 页面在 390×844 下验证：对话视图就是 in-flow 座位；轨迹视图仍保留官方 sticky 座位、正常负 margin 与底部留白。
 
+**v0.9.0（单手会话切换：悬浮小钮 + 底部半屏面板）**：新增 `shell.overlay` 根级会话切换器（`?dsh-mobile-switcher` / `localStorage` 开关与拖动记忆）。真 Chromium 移动视口（390×844，CDP 真实 `Input.dispatchTouchEvent` 触摸事件）验收抓到并修掉两个 jsdom 单测测不出的平台机制问题，均已写进回归测试：
+
+1. **Cordis 命名空间 accessor 代理不在 `getService` 内抛错**：`ctx.get("uiSession")` 走 `ReflectService.get` 只查服务仓库（命名空间 accessor 不在仓库里所以返回 `undefined`），若回退到 `ctx["uiSession"]` 会拿到命名空间 `Proxy`，随后在组件里读 `.sessionStatus` 时才抛 `cannot get property "uiSession:sessionStatus" without inject` 并导致整个 slot 项被错误边界卸载。修法：一律只调 `ctx.get("uiSession:sessionStatus")` 这类真实服务 key，永不回退 `ctx[name]`；单测用严格 Proxy 模拟 Cordis 未注入属性抛错行为。
+2. **触屏合成 `click` 在晚于 `setTimeout(0)` 的任务里派发**：若在 `pointerup` 里开面板、再用 `setTimeout(0)` 清「吞掉尾随 click」标志，浏览器稍后派发的合成 `click` 会落在已打开的面板开关上把面板立刻关掉（jsdom 同步派发事件测不出来）。修法：**点按只在 `click` 里处理**，`pointer` 事件只负责拖动；只有拖动过的手势才置「吞一次 click」标志，下一次 `click` 消费它（带 500ms 兜底过期）。单测改为异步派发 click 模拟真实触屏时序。
+
 **已知未跟进的差异**：0.2.2 在无 hover 设备上会刻意隐藏**折叠项目行**的操作按钮（`@media (hover: none)` + `[aria-expanded='false']`），而插件「触屏常显行操作按钮」的规则仍会放出来。该规则在 0.2.1 上是必需的，且 `aria-expanded` 两版都有、无法安全区分宿主版本，故保留现状（现象：折叠状态下项目行多出一颗操作按钮）。
 
 **未做真机验证的项**：`sending` 期间保留接管消除了每次发送的输入面换手（ArkWeb 风险点）；但也意味着产品自带的「发送后收键盘」仍无法在接管态生效（它要求 Lexical root 持有焦点，而接管把 root 设成了 `inert`）——发送后输入法是否收起由引擎决定，需在鸿蒙真机上确认。
@@ -213,6 +246,7 @@ localStorage.removeItem("dsh-mobile-flow:growth");       // 恢复默认
 - 移动端「粘贴图片」通过转发给官方附件入口实现，浏览器若不允许构造粘贴事件则退化为用回形针按钮选择文件。
 - 输入法自身的候选词栏/联想行为由系统输入法决定，插件无法控制。
 - **回合运行中 + 输入框里有未提交文字**时，那颗按钮是「发送」（排队/引导），不再提供「停止」——想打断这个回合就先清空输入框（清空后按钮立刻变回 Stop）。这与官方「草稿非空时主按钮是发送」的取向一致。
+- 会话切换面板刻意**不绑定屏幕左右边缘滑动手势**（系统返回热区不可可靠拦截）；最近打开顺序（MRU）记在当前浏览器的 localStorage 中，不跨浏览器/设备同步；非当前的空白草稿按官方规则不出现在列表里（所以不会「上一个」退回未发消息的空草稿）。
 
 ## 开发与自测
 
@@ -222,6 +256,7 @@ node test/takeover.test.mjs                          # jsdom：渲染 + 打字�
 node test/facts-probe.mjs <token>                    # 真实页面：DOM/CSS 结构与引擎能力
 node test/probe-live.mjs <token>                     # 真实页面：接管契约 + 诊断开关（CDP，390x844 移动视口）
 node test/probe-send.mjs <token>                     # 真实页面：发送按钮的亮色状态 + 一次点击发送 + 运行中回合
+node test/session-switcher.test.mjs                  # jsdom：会话切换小钮与底部面板（点按/拖动/搜索/乒乓切换/逃生舱）
 ```
 
 token 取自 `journalctl --user -u dsh-web | grep -o 'token=[A-Za-z0-9_-]*' | tail -1`（每次重启换新；单次有效，探针只用一次）。
@@ -235,6 +270,7 @@ token 取自 `journalctl --user -u dsh-web | grep -o 'token=[A-Za-z0-9_-]*' | ta
 - Bundle 安装：`dsh plugin --profile web remove dsh-mobile-flow`
 - 手动：移除依赖与 `dsh.profile.bundles` 条目，重启 `dsh web`
 - 临时：`localStorage.setItem("dsh-mobile-flow:input", "off")` 后刷新页面（只关原生输入框，布局修复保留）
+- 临时只关会话切换悬浮钮：`localStorage.setItem("dsh-mobile-flow:session-switcher", "off")` 后刷新页面
 
 不修改产品源码；升级不会覆盖。
 

@@ -1,7 +1,7 @@
 {
   "name": "dsh-mobile-flow",
-  "version": "0.8.3",
-  "description": "Mobile fixes for the DeepSeek Harness Web UI: on narrow (≤720px) screens the input bar and AI confirmation cards scroll with the page instead of pinning to the viewport floor, edges slim down, and touch devices (any width, a tablet included) no longer auto-focus the input or hide the workspace row actions; the draft surface becomes a native textarea on narrow screens and on any touch device (ArkWeb/Android-IME hardened: zero DOM writes while typing, resizing only at commit points, with a tool-row escape hatch and an on-device diagnostics bench) so mobile IMEs stop clearing typed text and stop dropping the keyboard; the send button follows the field's content (live as soon as there is text, one tap sends), not the deliberately stale machine draft.",
+  "version": "0.9.0",
+  "description": "Mobile fixes for the DeepSeek Harness Web UI: on narrow (≤720px) screens the input bar and AI confirmation cards scroll with the page instead of pinning to the viewport floor, edges slim down, and touch devices (any width, a tablet included) no longer auto-focus the input or hide the workspace row actions; the draft surface becomes a native textarea on narrow screens and on any touch device (ArkWeb/Android-IME hardened: zero DOM writes while typing, resizing only at commit points, with a tool-row escape hatch and an on-device diagnostics bench) so mobile IMEs stop clearing typed text and stop dropping the keyboard; the send button follows the field's content (live as soon as there is text, one tap sends), not the deliberately stale machine draft; on touch/narrow screens adds a thumb-zone draggable session-switcher button opening a half-screen bottom sheet of recent and active sessions with one-tap switch and switch-back.",
   "license": "MIT",
   "type": "module",
   "main": "lib/index.js",
@@ -40,7 +40,7 @@
     "css"
   ],
   "scripts": {
-    "test": "node test/takeover.test.mjs && node test/input-gate.test.mjs && node test/overlay-view.test.mjs"
+    "test": "node test/takeover.test.mjs && node test/input-gate.test.mjs && node test/overlay-view.test.mjs && node test/session-switcher.test.mjs"
   },
   "devDependencies": {
     "jsdom": "^27.0.0",
