@@ -7,6 +7,7 @@
 1. **in-flow composer**：窄屏（≤720px）时输入框与 AI 确认选择框随页面滚动，而不是钉死在屏幕底部——上滑阅读时消息区拿回全屏空间。
 2. **原生输入框接管**：窄屏**或触屏设备**（大屏平板同样在内）时输入区换成原生 `<textarea>`，绕开 Lexical contenteditable 在 Android/鸿蒙输入法（尤其是语音输入）下吞字/清空已输入文字的问题。
 3. **单手会话切换**：窄屏或触屏设备在屏幕右侧常驻一个可上下拖动的「会话切换」悬浮小钮，点按弹出只占下半屏的会话面板（最近会话平铺 + 运行/未读状态点 + 一键「⇄ 上一个」来回切 + 按需搜索 + 顶部栏显隐开关），右手单持不用够左上角；顶部标题与工具栏默认收起，把纵向空间还给消息。
+4. **浏览器自动全屏**：窄屏或触屏下，进入页面后第一次点按屏幕任意位置即自动进入浏览器全屏（尝试隐藏浏览器地址栏与底部导航栏），面板底部另有「全屏 / 退出全屏」手动按钮。
 
 纯客户端实现（样式覆盖 + 输入框与全局浮层 slot 组件），不修改产品源码；卸载插件即完全还原官方行为。
 
@@ -23,6 +24,12 @@
 ### 3. 右手单持切会话太远，左滑又撞上系统返回
 
 手机上会话列表入口在左上角，右手单持时大拇指够不到；而屏幕左右物理边缘是系统「侧滑返回」手势的热区（DSH Web 本身并没有做边缘滑开侧栏的手势），靠左滑切会话容易误退历史页。会话切换悬浮钮放在右侧拇指自然活动区（避开右下角上下文百分比与输入框），点击在屏幕下半屏展开会话面板，所有列表项都落在拇指可点范围内。
+
+### 4. 浏览器地址栏与底部导航栏占空间，手动开全屏要进菜单多点好几下
+
+手机浏览器默认顶部有地址栏、底部有工具栏。以华为浏览器（HarmonyOS 5.0+、浏览器 6.1.3.300+）为例，官方「全屏浏览」藏在「右下角 ∷ > 全屏浏览」菜单里，退出则靠系统返回（侧滑）。而按 W3C Fullscreen 安全规范，**任何网页都无法在零用户手势的情况下自动进入全屏**（页面加载时直接调 `requestFullscreen()` 会被浏览器以 `NotAllowedError` 拒绝）。
+
+因此本插件采用「**首次点按自动进入 + 主动退出不强拉回 + 无效自动退回**」策略：不在加载时偷调全屏，而是在用户第一次在页面上正常点按（或按非修饰键）的同步事件回调里，对 `document.documentElement` 请求全屏，你的点按动作照常执行，全屏顺手开启。
 
 ## 实际效果
 
@@ -44,6 +51,12 @@
     - **状态优先排序（当前会话固定第一）**：列表按「当前 › 待处理 › 运行中 › 未读结果 › 普通会话」排序——① 当前会话永远固定在第一位（即使它自己正处于运行中或待处理状态）；② 待处理（`pendingInteraction`：待批准 / 待回答 / 待审计划，橙色点）排最前，因为需要你拍板才能继续；③ 运行中（`running`，蓝色转动圆环）其次；④ 未读结果（`completionFailed` 异常红点 / `completionUnread` 已完成绿点）排第三层；⑤ 没有任何状态的普通会话排在最后。同一层内部按最近打开顺序（MRU）排，没进过 MRU 的按 `updatedAt` 新到旧排（与 `dsh-command-palette` 的「状态层优先、层内 MRU」习惯一致）。排序规则不在面板里单独占行显示，把空间全部留给会话列表。层内重排不影响「⇄ 上一个」：`prev` 在状态排序前用纯 MRU 序算好，始终指向你刚切走的那个非当前会话（比如第 2 行是一个「待批准」会话，也不会抢走「上一个」按钮的目标）。
     - **顶部栏显隐开关（默认隐藏）**：与「＋ 新会话」「⇄ 上一个」「搜索」同一排的第 4 个按钮「顶部」，下方小字显示当前状态「已隐藏」（蓝字强调）或「显示中」。点一下即切换并把面板一起收起，立刻看到全屏阅读效果，选择持久化在 localStorage。隐藏内容包括 DSH 原生会话头部 `<header data-window-drag>`（标题、工具按钮、「对话/轨迹/…」标签行）和左上角悬浮的 `[data-shell-leading]` 座位；若装了 `@wenbin_wb/dsh-bridge` 的自绘固定顶栏 `.dsh-mobile-app-header`，则通过把 `--dsh-mobile-header-h` 变量覆写为 `0px` 连同它的 52px 布局占位一起回收（全部用稳定 `data-*` 属性与固定类名，不碰哈希类名；没装 bridge 时也能正常隐藏原生头部）。实测在 390×844 视口下消息滚动区从 `y=138 / 高 706px` 释放到 `y=0 / 高 844px`（多出约 138px）。
     - **防锁死联动**：`<html>` 上的 `data-mobile-top-hidden` 标记只在「切换器启用 + 顶部隐藏开启」时挂上；只要切换器被关闭、点了「本次隐藏悬浮钮」、窗口切到鼠标桌面或插件卸载，顶部会**自动恢复显示**——永远不会出现「顶部没了又打不开面板恢复」的死局。
+  - **浏览器自动全屏（默认窄屏或触屏开启，与会话切换开关解耦）**：
+    - **手势内同步请求**：捕获阶段监听 `click` / `touchend` / `keydown`（跳过修饰键、按键连发与输入法组合态），同步对 `document.documentElement` 调 `requestFullscreen({ navigationUI: "hide" })`（兼容 `webkitRequestFullscreen`；绝不放进 `setTimeout`，避免丢失浏览器瞬时激活态；绝不 `preventDefault`，不吞你的第一次点按）。挂在 `<html>` 上是为了保留 `:root` CSS 变量、portal 弹层与 `position: fixed` 布局。
+    - **主动退出不强拉回（防锁死）**：一旦你主动退出全屏（侧滑系统返回、Esc 或点面板「退出全屏」），`manualExitDone=true`，本次页面生命周期内后续点按**绝不再自动把你塞回全屏**。而因切到后台（`visibilityState="hidden"`）或软键盘弹起（输入框聚焦中）导致的退出不算主动退出，回到前台/收起键盘后的下一次点按会自动恢复全屏。
+    - **无效全屏自动退回**：自动进入全屏 450ms 后检测 `window.innerHeight` 是否增长（或原本就已满屏）——若未增长 ≥20px，说明浏览器只在 DOM 层置了全屏状态而没隐藏地址栏/底部栏，插件会**自动 `exitFullscreen()` 退回原状**，并在 `sessionStorage`（`dsh-mobile-flow:fs-ineffective`）记录本次标签页不再自动打扰（手动按钮随时仍可试）。
+    - **面板手动按钮**：底部 footer 与「本次隐藏悬浮钮」同一行新增「全屏 / 退出全屏」纯文字按钮，不占任何额外高度；点击切换全屏并立即收起面板，按钮文案随 `fullscreenchange` 实时同步。
+    - **开关与诊断**：`localStorage.setItem("dsh-mobile-flow:auto-fullscreen", "off")` 关闭（`"on"` 强制开启含桌面端，清除键恢复默认）；一次性 URL `?dsh-mobile-fullscreen=off` / `?dsh-mobile-fullscreen=on`；控制台 `window.__dmfFsManager.getDiag()` 可查看 `active / innerHeight / nativeChromeHidden / manualExitDone / ineffective / attempts / lastError`。
     - **切换与关闭**：点任意会话行即调用官方导航切过去并自动关面板（切换后会自动失焦、收起软键盘）；点背景遮罩、右上角 × 或按 Esc 关闭（Esc 在捕获阶段只关面板，不会触发全局「打断当前回合」）。面板底部提供「本次隐藏悬浮钮」（只隐藏当前页面这一次，刷新即恢复，不会把自己锁死）。
 
 **鼠标操作的桌面端完全不受影响**（触屏设备即使屏幕很宽也会接管——这正是本次改动要的结果）。
@@ -225,6 +238,8 @@ localStorage.removeItem("dsh-mobile-flow:session-mru");
 
 1. **Cordis 命名空间 accessor 代理不在 `getService` 内抛错**：`ctx.get("uiSession")` 走 `ReflectService.get` 只查服务仓库（命名空间 accessor 不在仓库里所以返回 `undefined`），若回退到 `ctx["uiSession"]` 会拿到命名空间 `Proxy`，随后在组件里读 `.sessionStatus` 时才抛 `cannot get property "uiSession:sessionStatus" without inject` 并导致整个 slot 项被错误边界卸载。修法：一律只调 `ctx.get("uiSession:sessionStatus")` 这类真实服务 key，永不回退 `ctx[name]`；单测用严格 Proxy 模拟 Cordis 未注入属性抛错行为。
 2. **触屏合成 `click` 在晚于 `setTimeout(0)` 的任务里派发**：若在 `pointerup` 里开面板、再用 `setTimeout(0)` 清「吞掉尾随 click」标志，浏览器稍后派发的合成 `click` 会落在已打开的面板开关上把面板立刻关掉（jsdom 同步派发事件测不出来）。修法：**点按只在 `click` 里处理**，`pointer` 事件只负责拖动；只有拖动过的手势才置「吞一次 click」标志，下一次 `click` 消费它（带 500ms 兜底过期）。单测改为异步派发 click 模拟真实触屏时序。
+
+**v0.12.0（浏览器自动全屏与面板全屏按钮）**：新增 `getFsManager()`（由 `ctx.effect` 管理引用计数与全局监听清理，独立于会话切换开关），首次用户手势同步请求 `<html>` 全屏，实现主动退出锁死防护（`manualExitDone`）、软键盘/后台切换豁免、`innerHeight` 未增长自动退回与 `sessionStorage` 免打扰；面板底部 footer 同行新增「全屏 / 退出全屏」按钮。配套 `test/fullscreen.test.mjs`（6 个独立子进程 JSDOM 场景，严格模拟 `NotAllowedError` 手势激活规则）。
 
 **v0.11.1（面板顶部紧凑化，列表多露约两行）**：面板不显示「切换会话」标题文案与单独的顶部开关行/排序说明行；顶部只留 28px 高的窄条（居中小横条 + 右上角绝对定位关闭 `×`），下面紧接一排四个等宽 `.dmf-ss-act` 按钮（`＋ 新会话` / `⇄ 上一个` / `搜索` / `顶部`），列表上边缘距面板顶部约 `85px`（原约 `182px`，省出约 97px，390×844 下无需滚动可完整看到 6 行会话）。
 **v0.11.0（状态优先排序）**：`buildSessionModel` 先按 MRU/updatedAt 算出 `byMru` 并据此挑出 `prev`（保证「⇄ 上一个」乒乓切换不漂移），再对 `candidates` 按 `current desc, statusRank asc, mru/updatedAt` 排序（`statusRank`：pending=0、running=1、failed/done=2、idle=3，行上带 `data-status-rank`）。
